@@ -1,0 +1,29 @@
+farrago:
+  host: 127.0.0.1
+  osc_port: 8090          # Farrago OSC input port
+  osc_reply_port: 8091    # Farrago OSC output port
+  grid_columns: 8
+  grid_rows: 4
+
+companion:
+  host: 127.0.0.1
+  port: 8888              # Companion 4.2.5 HTTP API port
+  sd_plus_page: 4         # Companion page for SD+ controls
+  sd_xl_page: 2           # Companion page for XL tile triggers
+  encoder_row: 3          # Row of the encoder on SD+ (row 1 = encoders)
+  encoder_col: 8          # Column of the encoder used
+  name_row: 2             # Row of button above the encoder
+  name_col: 8             # Column of button above the encoder
+
+bridge:
+  osc_port: 9000          # Port this bridge listens on (Companion sends here)
+
+# List your Farrago sets here. Index must match the set's position in
+# Farrago's sidebar (0-based). Order here controls the encoder scroll order.
+sets:
+  - name: "Star Trek"
+    index: 0
+  - name: "Star Trek 2"
+    index: 1
+  - name: "This Is Lenny"
+    index: 2
