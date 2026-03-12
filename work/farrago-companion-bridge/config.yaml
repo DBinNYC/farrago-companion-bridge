@@ -18,12 +18,14 @@ companion:
 bridge:
   osc_port: 9000          # Port this bridge listens on (Companion sends here)
 
-# List your Farrago sets here. Index must match the set's position in
-# Farrago's sidebar (0-based). Order here controls the encoder scroll order.
-sets:
-  - name: "Star Trek"
-    index: 0
-  - name: "Star Trek 2"
-    index: 1
-  - name: "This Is Lenny"
-    index: 2
+# Sets are auto-discovered from Farrago on startup via /ping.
+# The list below is only used as a fallback if Farrago is not running
+# when the bridge starts. You can re-discover at any time by sending
+# /bridge/discover from Companion.
+#
+# To force a static list (skip discovery), uncomment and edit:
+# sets:
+#   - name: "My Set"
+#     index: 0
+#   - name: "Another Set"
+#     index: 1

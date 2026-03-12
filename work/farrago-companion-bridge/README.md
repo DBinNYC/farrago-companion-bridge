@@ -41,10 +41,11 @@ Open Farrago → Settings → Controllers tab:
 
 ### 3. Edit `config.yaml`
 
-Update the `sets` list to match your Farrago sets. Each entry needs:
+**Sets are auto-discovered** from Farrago on startup. The bridge sends a `/ping` to Farrago, collects `/set/{n}/title` and `/set/{n}/position` responses, and builds the set list automatically sorted by sidebar position.
 
-- `name`: Display name for the Stream Deck + button
-- `index`: The set's 0-based position in Farrago's sidebar
+If Farrago is not running when the bridge starts, it falls back to a static `sets` list in `config.yaml` (if present). You can re-discover sets at any time by sending `/bridge/discover` from Companion.
+
+To force a static set list instead of auto-discovery, uncomment and edit the `sets` section:
 
 ```yaml
 sets:
@@ -52,8 +53,6 @@ sets:
     index: 0
   - name: "Sound Effects"
     index: 1
-  - name: "TODO_SET_NAME"  # TODO: Replace with actual set name
-    index: 2
 ```
 
 Also update the Stream Deck + location to match your Companion setup:
@@ -96,10 +95,14 @@ In Companion → Connections, add:
 | Action | Connection | OSC Path | Argument |
 |---------|------------|----------|----------|
 | Rotate Left | Bridge | `/bridge/encoder/rotate` | Integer: `-1` |
-| Rotate Right | Bridge | `/bridge/encoder/rotate` | Integer: `1` |
-| Push | Bridge | `/bridge/encoder/push` | Integer: `1` |
+|| Rotate Right | Bridge | `/bridge/encoder/rotate` | Integer: `1` |
+|| Push | Bridge | `/bridge/encoder/push` | Integer: `1` |
 
 <!-- TODO: Verify the Push encoder action above is correct -->
+
+**Optional: Re-discover sets button:**
+
+You can add a Companion button that sends `/bridge/discover` (Integer: `1`) to re-scan Farrago for sets without restarting the bridge.
 
 #### Stream Deck XL setup
 
@@ -128,18 +131,66 @@ Row 2: (0,2) (1,2) (2,2) (3,2) (4,2) (5,2) (6,2) (7,2)
 Row 3: (0,3) (1,3) (2,3) (3,3) (4,3) (5,3) (6,3) (7,3)
 ```
 
-### 5. Create custom variables in Companion
+### 5. Provision custom variables in Companion
 
-In Companion → Custom Variables, create:
+The bridge stores tile names in Companion custom variables so buttons can
+reference them with `$(custom:tile_0_0_name)` etc. Companion's HTTP API
+can set variable values but cannot create them, so a provisioning script
+writes the definitions directly into Companion's SQLite database.
 
-- `current_set_name` (string, default: empty)
-- `tile_0_0_name` through `tile_7_3_name` (32 variables, all string, default: empty)
+Dry run (shows what would be created):
 
-> You only need to create variables for positions you use. The bridge will
-> set them regardless, but Companion button text referencing undefined
-> variables will show `$NA`.
+```bash
+.venv/bin/python provision_variables.py
+```
+
+Apply:
+
+```bash
+.venv/bin/python provision_variables.py --apply
+```
+
+This creates 33 variables in the "Farrago Tile Variables" collection:
+
+- `current_set_name` — the active soundset name
+- `tile_{col}_{row}_name` — one per grid position (8 × 4 = 32 tiles)
+
+The script reads `config.yaml` for the grid dimensions, so if you change
+`grid_columns` or `grid_rows`, re-run the script.
+
+> **Important:** Restart Companion after running `--apply` so it picks up
+> the new variable definitions. The script is idempotent — safe to re-run.
 
 ### 6. Run the bridge
+
+The bridge can be run directly or managed with the `bridgectl.sh` script.
+
+#### Using `bridgectl.sh` (recommended)
+
+```bash
+./bridgectl.sh start     # start in background, log to bridge.log
+./bridgectl.sh stop      # graceful shutdown
+./bridgectl.sh restart   # stop + start
+./bridgectl.sh status    # check if running
+```
+
+The script uses the `.venv` virtualenv automatically. Output goes to
+`bridge.log` in the project directory. A PID file (`.bridge.pid`) tracks
+the background process.
+
+To enable debug logging (shows all OSC messages):
+
+```bash
+LOG_LEVEL=DEBUG ./bridgectl.sh start
+```
+
+To watch the log in real time:
+
+```bash
+tail -f bridge.log
+```
+
+#### Running directly
 
 ```bash
 source .venv/bin/activate
@@ -158,20 +209,50 @@ Farrago-Companion Bridge starting
 
 ## Usage
 
-1. **Rotate** the SD+ encoder to scroll through your soundsets — the name appears above the encoder
-2. **Push** the encoder to load the selected set — Farrago switches to that set and the XL buttons update with tile names
-3. **Press** any XL button to trigger the corresponding tile in Farrago
+1. Start Farrago and Companion
+2. Start the bridge with `./bridgectl.sh start`
+3. **Rotate** the SD+ encoder to scroll through soundsets — the name updates above the encoder
+4. **Push** the encoder to load the selected set — Farrago switches sets and the XL buttons update with tile names
+5. **Press** any XL button to trigger the corresponding Farrago tile
+
+When you push the encoder, the bridge:
+- Selects the set in Farrago via `/set/{n}/select`
+- Pings Farrago to discover tile names
+- Auto-detects linear tile layout and remaps to the 8×4 grid
+- Updates the `current_set_name` and all `tile_*_name` custom variables
+- Sets button text on both the SD+ name display and all 32 XL buttons
+
+### Linear Layout Support
+
+Farrago can display tiles linearly (single column) or in a grid. The bridge auto-detects linear layout: if all tiles are in column 0, it remaps them to fill the 8×4 XL grid left-to-right, top-to-bottom. Grid-layout sets are used as-is.
+
+## File Reference
+
+| File | Purpose |
+|------|----------|
+| `bridge.py` | Main bridge service |
+| `config.yaml` | All configuration (ports, grid size, set list) |
+| `bridgectl.sh` | Start/stop/restart/status control script |
+| `provision_variables.py` | Creates custom variables in Companion's database |
+| `requirements.txt` | Python dependencies |
 
 ## Troubleshooting
 
 **No tile names appear on XL after loading a set:**
 - Check that Farrago's OSC Output is enabled and pointed at `127.0.0.1:8091`
-- Look at bridge console output for "No tile titles received" warnings
-- Try sending `/bridge/refresh` from Companion to re-query
+- Check `bridge.log` for "No tile titles received" warnings
+- Try `LOG_LEVEL=DEBUG ./bridgectl.sh restart` to see all OSC traffic
+- Send `/bridge/refresh` from Companion to re-query tile names
+
+**Buttons show `$NA`:**
+- The custom variables haven't been created yet. Run `provision_variables.py --apply` and restart Companion.
+
+**Buttons show `[object Object]`:**
+- The bridge was running an older version that sent variable values in the wrong format. Restart the bridge, then push the encoder to reload the set.
 
 **Encoder rotation doesn't change the name:**
 - Verify the Bridge Generic OSC connection in Companion is targeting port `9000`
-- Check bridge console for incoming OSC messages
+- Check `bridge.log` for incoming OSC messages
 
 **XL buttons don't trigger playback:**
 - Verify the Farrago (direct) Generic OSC connection is targeting port `8090`
